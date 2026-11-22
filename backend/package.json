@@ -1,0 +1,22 @@
+{
+  "name": "smart-vehicle-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Vehicle Communication System API",
+  "main": "api/index.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "test:coverage": "node --experimental-test-coverage --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "express": "^4.21.2",
+    "firebase-admin": "^14.5.1",
+    "helmet": "^8.1.0"
+  }
+}
