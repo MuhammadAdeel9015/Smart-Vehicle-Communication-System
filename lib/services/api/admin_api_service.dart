@@ -25,7 +25,7 @@ class AdminApiService {
   Future<List<AppMessage>> listMessages() async => requireJsonList(
         await _client.get('admin/messages'),
         'admin message',
-        (item) => appMessageFromApiJson(item, sentByPublic: false),
+        (item) => appMessageFromApiJson(item, sentByPublic: true),
       );
 
   Future<List<ApiComplaint>> listComplaints() async => requireJsonList(

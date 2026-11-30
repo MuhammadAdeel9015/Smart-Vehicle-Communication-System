@@ -19,6 +19,7 @@ class AuthApiService {
     required String email,
     required String password,
     required AppRole role,
+    String? phone,
   }) async {
     final apiRole = switch (role) {
       AppRole.owner => 'owner',
@@ -37,6 +38,7 @@ class AuthApiService {
         'email': email,
         'password': password,
         'role': apiRole,
+        if (phone != null && phone.isNotEmpty) 'phone': phone,
       },
     );
     return _saveSession(response);
@@ -64,12 +66,17 @@ class AuthApiService {
     return ApiUser.fromJson(await _client.get('auth/me'));
   }
 
-  Future<ApiUser> updateProfile({String? name, String? email}) async {
-    final changes = <String, Object>{};
+  Future<ApiUser> updateProfile({
+    String? name,
+    String? email,
+    String? phone,
+  }) async {
+    final changes = <String, Object?>{};
     if (name != null) changes['name'] = name;
     if (email != null) changes['email'] = email;
+    if (phone != null) changes['phone'] = phone.isEmpty ? null : phone;
     if (changes.isEmpty) {
-      throw ArgumentError('Provide a name or email to update.');
+      throw ArgumentError('Provide a profile field to update.');
     }
     return ApiUser.fromJson(
       await _client.patch('users/me', body: changes),

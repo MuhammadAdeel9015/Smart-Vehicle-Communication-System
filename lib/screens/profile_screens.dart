@@ -363,7 +363,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ActionTile(
             icon: Icons.person_outline_rounded,
             title: 'Edit profile',
-            subtitle: 'Update your name and email',
+            subtitle: 'Update your name, email, and phone number',
             onTap: _editProfile,
           ),
           ActionTile(
@@ -438,6 +438,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
   late final TextEditingController _emailController;
+  late final TextEditingController _phoneController;
   bool _isSaving = false;
   String? _errorMessage;
 
@@ -446,12 +447,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.initState();
     _nameController = TextEditingController(text: widget.user.name);
     _emailController = TextEditingController(text: widget.user.email);
+    _phoneController = TextEditingController(text: widget.user.phone ?? '');
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -489,6 +492,23 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       : 'Enter a valid email address';
                 },
               ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Phone number (optional)',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+                validator: (value) {
+                  final phone = value?.trim() ?? '';
+                  if (phone.isEmpty ||
+                      RegExp(r'^\+?[0-9][0-9 ()-]{5,28}$').hasMatch(phone)) {
+                    return null;
+                  }
+                  return 'Enter a valid phone number';
+                },
+              ),
               const SizedBox(height: 20),
               FilledButton(
                 onPressed: _isSaving ? null : _save,
@@ -522,6 +542,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       final updated = await widget.api.updateProfile(
         name: _nameController.text.trim(),
         email: _emailController.text.trim(),
+        phone: _phoneController.text.trim(),
       );
       if (mounted) Navigator.of(context).pop(updated);
     } on ApiException catch (error) {

@@ -143,10 +143,6 @@ Future<void> _openRole(WidgetTester tester, AppRole role) async {
       if (path == '/api/vehicles/vehicle-1/qr-token') {
         return _jsonResponse({
           'token': 'header.payload.signature',
-          'expiresAt': DateTime.now()
-              .add(const Duration(days: 30))
-              .toUtc()
-              .toIso8601String(),
         }, statusCode: 201);
       }
       if (path == '/api/messages') return _jsonResponse(<Object>[]);

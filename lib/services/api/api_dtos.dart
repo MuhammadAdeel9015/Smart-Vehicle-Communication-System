@@ -57,12 +57,14 @@ class ApiUser {
     required this.email,
     required this.role,
     required this.createdAt,
+    this.phone,
     this.updatedAt,
   });
 
   final String id;
   final String name;
   final String email;
+  final String? phone;
   final AppRole role;
   final DateTime createdAt;
   final DateTime? updatedAt;
@@ -79,10 +81,18 @@ class ApiUser {
         ),
     };
     final updatedAtValue = json['updatedAt'];
+    final phone = json['phone'];
+    if (phone != null && phone is! String) {
+      throw const ApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'The API returned an invalid phone number.',
+      );
+    }
     return ApiUser(
       id: requireJsonString(json, 'id'),
       name: requireJsonString(json, 'name'),
       email: requireJsonString(json, 'email'),
+      phone: phone as String?,
       role: role,
       createdAt: _requireDateTime(json, 'createdAt'),
       updatedAt:
@@ -115,6 +125,7 @@ class ApiVehicle {
     required this.color,
     this.plate,
     this.ownerId,
+    this.ownerPhone,
     this.createdAt,
   });
 
@@ -125,6 +136,7 @@ class ApiVehicle {
   final String color;
   final String? plate;
   final String? ownerId;
+  final String? ownerPhone;
   final DateTime? createdAt;
 
   bool get hasPrivateRegistration => plate != null && plate!.isNotEmpty;
@@ -135,6 +147,7 @@ class ApiVehicle {
         model: model,
         year: year,
         color: color,
+        ownerPhone: ownerPhone,
         createdAt: createdAt,
       );
 
@@ -158,8 +171,10 @@ class ApiVehicle {
     }
     final plate = json['plate'];
     final ownerId = json['ownerId'];
+    final ownerPhone = json['ownerPhone'];
     if (plate != null && plate is! String ||
-        ownerId != null && ownerId is! String) {
+        ownerId != null && ownerId is! String ||
+        ownerPhone != null && ownerPhone is! String) {
       throw const ApiException(
         code: 'INVALID_RESPONSE',
         message: 'The API returned invalid vehicle privacy fields.',
@@ -173,6 +188,7 @@ class ApiVehicle {
       color: requireJsonString(json, 'color'),
       plate: plate as String?,
       ownerId: ownerId as String?,
+      ownerPhone: ownerPhone as String?,
       createdAt: json['createdAt'] == null
           ? null
           : _requireDateTime(json, 'createdAt'),
@@ -181,16 +197,14 @@ class ApiVehicle {
 }
 
 class ApiQrToken {
-  const ApiQrToken({required this.token, required this.expiresAt});
+  const ApiQrToken({required this.token});
 
   final String token;
-  final DateTime expiresAt;
 
   factory ApiQrToken.fromJson(Object? value) {
     final json = requireJsonMap(value, 'QR token');
     return ApiQrToken(
       token: requireJsonString(json, 'token'),
-      expiresAt: _requireDateTime(json, 'expiresAt'),
     );
   }
 }
@@ -350,6 +364,51 @@ AppMessage appMessageFromApiJson(
         message: 'The API returned an unsupported message category.',
       ),
   };
+  final senderRole = json['senderRole'];
+  if (senderRole != null && senderRole != 'public' && senderRole != 'owner') {
+    throw const ApiException(
+      code: 'INVALID_RESPONSE',
+      message: 'The API returned an unsupported message sender role.',
+    );
+  }
+  var classification = MessageClassification.normal;
+  double? classificationConfidence;
+  String? classificationReason;
+  final classificationValue = json['classification'];
+  if (classificationValue != null) {
+    final classificationJson = requireJsonMap(
+      classificationValue,
+      'message classification',
+    );
+    classification = switch (
+        requireJsonString(classificationJson, 'category').toLowerCase()) {
+      'urgent' => MessageClassification.urgent,
+      'normal' => MessageClassification.normal,
+      'spam' => MessageClassification.spam,
+      _ => throw const ApiException(
+          code: 'INVALID_RESPONSE',
+          message: 'The API returned an unsupported message classification.',
+        ),
+    };
+    final confidence = classificationJson['confidence'];
+    if (confidence != null) {
+      if (confidence is! num || confidence < 0 || confidence > 1) {
+        throw const ApiException(
+          code: 'INVALID_RESPONSE',
+          message: 'The API returned an invalid classification confidence.',
+        );
+      }
+      classificationConfidence = confidence.toDouble();
+    }
+    final reason = classificationJson['reason'];
+    if (reason != null && reason is! String) {
+      throw const ApiException(
+        code: 'INVALID_RESPONSE',
+        message: 'The API returned an invalid classification reason.',
+      );
+    }
+    classificationReason = reason as String?;
+  }
   final isRead = json['isRead'];
   if (isRead is! bool) {
     throw const ApiException(
@@ -363,9 +422,11 @@ AppMessage appMessageFromApiJson(
     category: category,
     content: requireJsonString(json, 'content'),
     createdAt: _requireDateTime(json, 'createdAt'),
-    classification: MessageClassification.normal,
-    sentByPublic: sentByPublic,
+    classification: classification,
+    sentByPublic: senderRole == null ? sentByPublic : senderRole == 'public',
     isRead: isRead,
+    classificationConfidence: classificationConfidence,
+    classificationReason: classificationReason,
   );
 }
 

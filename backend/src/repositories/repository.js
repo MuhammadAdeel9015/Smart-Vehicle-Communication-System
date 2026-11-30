@@ -51,8 +51,8 @@ class Repository {
     throw new Error('Repository.deleteVehicle must be implemented');
   }
 
-  rotateQrToken() {
-    throw new Error('Repository.rotateQrToken must be implemented');
+  getOrCreateQrToken() {
+    throw new Error('Repository.getOrCreateQrToken must be implemented');
   }
 
   findQrTokenByVehicleId() {
@@ -77,6 +77,10 @@ class Repository {
 
   listMessagesBySender() {
     throw new Error('Repository.listMessagesBySender must be implemented');
+  }
+
+  listMessagesByParticipant() {
+    throw new Error('Repository.listMessagesByParticipant must be implemented');
   }
 
   listMessagesByVehicle() {

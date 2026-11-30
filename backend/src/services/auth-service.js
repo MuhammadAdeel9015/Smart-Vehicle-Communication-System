@@ -5,8 +5,8 @@ const TOKEN_ISSUER = 'smart-vehicle-api';
 const TOKEN_LIFETIME_SECONDS = 60 * 60;
 
 function publicUser(user) {
-  const { id, name, email, role, createdAt, updatedAt } = user;
-  return { id, name, email, role, createdAt, updatedAt };
+  const { id, name, email, role, phone, createdAt, updatedAt } = user;
+  return { id, name, email, role, phone: phone || null, createdAt, updatedAt };
 }
 
 class AuthService {
@@ -15,7 +15,7 @@ class AuthService {
     this.config = config;
   }
 
-  async register({ name, email, password, role }) {
+  async register({ name, email, password, role, phone }) {
     const normalizedEmail = email.trim().toLowerCase();
     if (await this.repository.findUserByEmail(normalizedEmail)) {
       throw conflict('An account with this email already exists');
@@ -26,6 +26,7 @@ class AuthService {
       email: normalizedEmail,
       passwordHash,
       role,
+      ...(phone === undefined ? {} : { phone: phone.trim() }),
     });
     return { token: this.issueToken(user), user: publicUser(user) };
   }
@@ -66,6 +67,7 @@ class AuthService {
       if (duplicate && duplicate.id !== userId) throw conflict('This email is already in use');
       updates.email = email;
     }
+    if (changes.phone !== undefined) updates.phone = changes.phone?.trim() || null;
     if (!Object.keys(updates).length) throw badRequest('At least one profile field is required');
     return publicUser(await this.repository.updateUser(userId, updates));
   }

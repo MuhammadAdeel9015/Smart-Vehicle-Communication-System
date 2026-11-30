@@ -24,6 +24,18 @@ class MessageApiService {
         sentByPublic: true,
       );
 
+  Future<AppMessage> replyToMessage(
+    String messageId, {
+    required String content,
+  }) async =>
+      appMessageFromApiJson(
+        await _client.post(
+          'messages/${Uri.encodeComponent(messageId)}/reply',
+          body: {'content': content},
+        ),
+        sentByPublic: false,
+      );
+
   Future<List<AppMessage>> history({required AppRole role}) async {
     if (role != AppRole.owner && role != AppRole.publicUser) {
       throw ArgumentError.value(
@@ -34,7 +46,7 @@ class MessageApiService {
       'message',
       (item) => appMessageFromApiJson(
         item,
-        sentByPublic: role == AppRole.publicUser,
+        sentByPublic: true,
       ),
     );
   }
@@ -43,7 +55,7 @@ class MessageApiService {
         await _client.patch(
           'messages/${Uri.encodeComponent(messageId)}/read',
         ),
-        sentByPublic: false,
+        sentByPublic: true,
       );
 
   Future<Map<String, dynamic>> submitComplaint({

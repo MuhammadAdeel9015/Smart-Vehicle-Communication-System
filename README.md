@@ -21,10 +21,11 @@ reachable development host. Camera scanning requests permission when started.
 
 - Welcome, API-backed login and registration, session restoration, sign-out,
   profile editing, and role-based dashboards.
-- Owner vehicle CRUD, secure 30-day QR issuance/refresh, QR sharing, received
-  messages, read status, notifications, and profile editing.
+- Owner vehicle CRUD, permanent secure QR issuance, QR sharing/saving, received
+  messages, owner replies, All/Normal/Urgent/Spam filters, read status,
+  notifications, and profile editing.
 - Public camera QR scanner, scanned vehicle details, anonymous categorized message
-  and complaint submission, sent history, notifications, and profile.
+  and complaint submission, sent/reply history, notifications, and profile.
 - Admin API-backed dashboard, user and vehicle directories, anonymous-message
   review, and complaint status updates.
 
@@ -44,8 +45,10 @@ reachable development host. Camera scanning requests permission when started.
   shared through the device share sheet. They are not written to the public photo
   gallery.
 - Live location, notification sound, and biometric settings are local UI
-  preferences only. No GPS collection, push provider, biometric authentication,
-  or AI classification is connected.
+  preferences only. No GPS collection, push provider, or biometric
+  authentication is connected. Message classification is a local,
+  rule-based backend classifier, not an LLM; it uses maintained keyword rules
+  and does not call a paid or external AI service.
 - Registration allows owner and public roles. Admin accounts must be provisioned
   privately with the backend bootstrap configuration; public admin registration
   is disabled.

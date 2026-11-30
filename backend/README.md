@@ -77,13 +77,14 @@ npx firebase-tools deploy --only firestore:rules,firestore:indexes
 
 Collections:
 
-- `users`: account data, including password hashes; email uniqueness is
-  enforced transactionally by the SHA-256-keyed `emailIndexes` collection.
+- `users`: account data, including optional owner phone numbers and password
+  hashes; email uniqueness is enforced transactionally by the SHA-256-keyed
+  `emailIndexes` collection.
 - `vehicles`: owner-linked vehicle records; plate uniqueness is enforced by
   `plateIndexes`. Internal deletion markers are filtered from API responses.
-- `qrTokens`: one record per vehicle containing only the SHA-256 digest of the
-  signed token, version, expiry, and revocation state; the bearer token is
-  never stored.
+- `qrTokens`: one record per vehicle containing the SHA-256 digest of the
+  deterministic signed token, version, previous token digests for legacy QR
+  continuity, and revocation state; the bearer token is never stored.
 - `messages`, `complaints`, and `notifications`: persistent communication
   records with the existing user and vehicle relationships.
 
@@ -155,14 +156,25 @@ preferences. Run the frontend from the project root using the configured
   private bootstrap provisioning.
 - Unknown request fields are rejected. Vehicle year is bounded to 1900 through
   next year; messages are 8–500 characters; complaints are 8–1000 characters.
-- QR tokens are signed, scoped to public vehicle lookup, expire after 30 days,
-  and are revoked when a new token is issued for the same vehicle. QR validation
-  returns make, model, year, and color only; plate, owner name, email, and owner
-  ID are not exposed publicly.
+- QR tokens are signed, scoped to public vehicle lookup, and have no expiry
+  claim. Issuing a token repeatedly returns the same token for that vehicle;
+  existing legacy QR digests remain valid. QR validation returns make, model,
+  year, color, and the owner's phone number when set (otherwise `null`); plate,
+  owner name, email, and owner ID are not exposed publicly.
 - Public messages and complaints require a `public` account. The message sender
   is hidden from the vehicle owner; sender association for messages is retained
   privately for that account's sent history. Complaint records do not store a
-  sender account ID. Do not describe message anonymity as untraceable.
+  sender account ID. Do not describe message anonymity as untraceable. Message
+  content is classified locally before persistence by a rule-based classifier,
+  not an LLM, using maintained English and Roman Urdu keyword/phrase rules. No
+  message text is sent to an AI service.
+  Classification priority is `spam` > `urgent` > `normal`, and the server
+  ignores/rejects client-supplied classification metadata. Owners can reply to
+  public-originated messages; replies are classified by the same service.
+- The Firestore indexes include `messages(recipientId ASC, createdAt DESC)` for
+  public reply history. Deploy this index configuration separately when setting
+  up the production Firestore project; the Admin SDK bypasses Firestore rules,
+  while direct client reads and writes remain denied by `firestore.rules`.
 - Rate limits are process-local and therefore best-effort only with the
   temporary adapter. Production needs a shared rate-limit store.
 - No OTP verification endpoint exists. The API does not accept a submitted code
@@ -178,16 +190,17 @@ preferences. Run the frontend from the project root using the configured
 | `POST` | `/api/auth/login` | Public | Obtain JWT |
 | `GET` | `/api/auth/me` | Authenticated | Current account |
 | `GET` | `/api/users/me` | Authenticated | Current profile |
-| `PATCH` | `/api/users/me` | Authenticated | Update `name` and/or `email` |
+| `PATCH` | `/api/users/me` | Authenticated | Update `name`, `email`, and/or `phone` |
 | `POST` | `/api/vehicles` | Owner | Register a vehicle |
 | `GET` | `/api/vehicles` | Owner | List own vehicles |
 | `GET` | `/api/vehicles/:id` | Owner/admin | Read own vehicle (or any vehicle for admin) |
 | `PATCH` | `/api/vehicles/:id` | Owner/admin | Update vehicle fields |
 | `DELETE` | `/api/vehicles/:id` | Owner/admin | Delete vehicle and its dependent temporary records |
-| `POST` | `/api/vehicles/:id/qr-token` | Owner/admin | Issue (and rotate) a signed public QR token |
+| `POST` | `/api/vehicles/:id/qr-token` | Owner/admin | Get or create a permanent signed public QR token |
 | `POST` | `/api/qr/validate` | Public | Validate token and return privacy-filtered vehicle |
 | `POST` | `/api/messages` | Public role | Send anonymous-to-owner message |
-| `GET` | `/api/messages` | Owner/public | Owner received history or account's sent history |
+| `POST` | `/api/messages/:id/reply` | Owner | Reply to a public-originated message |
+| `GET` | `/api/messages` | Owner/public | Owner received history or account's sent/replied history |
 | `PATCH` | `/api/messages/:id/read` | Owner | Mark own received message as read |
 | `POST` | `/api/messages/complaints` | Public role | Submit a complaint about a QR-linked vehicle |
 | `GET` | `/api/notifications` | Authenticated | List own notifications |
@@ -209,7 +222,8 @@ preferences. Run the frontend from the project root using the configured
   "name": "Ali Khan",
   "email": "ali@example.com",
   "password": "use-a-long-unique-password",
-  "role": "owner"
+  "role": "owner",
+  "phone": "+1 555 010 1234"
 }
 ```
 
@@ -219,10 +233,10 @@ preferences. Run the frontend from the project root using the configured
 { "email": "ali@example.com", "password": "use-a-long-unique-password" }
 ```
 
-`PATCH /api/users/me`
+`PATCH /api/users/me` (phone is optional and can be set to `null` to remove it)
 
 ```json
-{ "name": "Ali Khan" }
+{ "name": "Ali Khan", "phone": "+1 555 010 1234" }
 ```
 
 `POST /api/vehicles`
@@ -256,6 +270,11 @@ preferences. Run the frontend from the project root using the configured
 }
 ```
 
+The server adds `classification` metadata (`category`, `confidence`, and
+`reason`) to every saved message. The client cannot choose this value. Owners
+reply using `POST /api/messages/:id/reply` with only a `content` field; the
+backend derives the recipient from the original message.
+
 `POST /api/messages/complaints` has the same `vehicleToken` and `category`
 fields, plus `content` (8–1000 characters).
 
@@ -280,6 +299,7 @@ Allowed complaint statuses: `pending`, `reviewed`, `resolved`, `rejected`.
       "name": "Ali Khan",
       "email": "ali@example.com",
       "role": "owner",
+      "phone": null,
       "createdAt": "2026-11-17T06:00:00.000Z"
     }
   }
@@ -291,8 +311,7 @@ Allowed complaint statuses: `pending`, `reviewed`, `resolved`, `rejected`.
 ```json
 {
   "data": {
-    "token": "<signed-vehicle-qr-token>",
-    "expiresAt": "2026-12-17T06:00:00.000Z"
+    "token": "<permanent-signed-vehicle-qr-token>"
   }
 }
 ```
@@ -306,13 +325,15 @@ Allowed complaint statuses: `pending`, `reviewed`, `resolved`, `rejected`.
     "make": "Honda",
     "model": "Civic",
     "year": 2022,
-    "color": "White"
+    "color": "White",
+    "ownerPhone": "+1 555 010 1234"
   }
 }
 ```
 
-`GET /api/messages` returns an array of message records under `data`; sender
-identity fields are omitted from owner-visible responses. Once Firestore
+`GET /api/messages` returns an array of message records under `data`, including
+the server-set `senderRole` and `classification` fields; sender and recipient
+IDs and conversation IDs are omitted from API responses. Once Firestore
 readiness succeeds, `GET /api/health` returns
 `{ "data": { "status": "ok", "storage": "firestore", "timestamp": "..." } }`.
 

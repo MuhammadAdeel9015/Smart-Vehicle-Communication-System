@@ -137,7 +137,16 @@ class FirestoreRepository extends Repository {
         throw new TypeError('Memory export contains an invalid QR-token record.');
       }
       requireTimestamp(qrToken, 'issuedAt', 'QR token');
-      requireTimestamp(qrToken, 'expiresAt', 'QR token');
+      if (qrToken.expiresAt !== undefined) {
+        requireTimestamp(qrToken, 'expiresAt', 'QR token');
+      }
+      if (
+        qrToken.previousTokenHashes !== undefined
+        && (!Array.isArray(qrToken.previousTokenHashes)
+          || qrToken.previousTokenHashes.some((hash) => !/^[a-f0-9]{64}$/i.test(hash)))
+      ) {
+        throw new TypeError('Memory export contains invalid previous QR-token hashes.');
+      }
       if (qrToken.revokedAt !== null && qrToken.revokedAt !== undefined) {
         requireTimestamp(qrToken, 'revokedAt', 'QR token');
       }
@@ -551,31 +560,40 @@ class FirestoreRepository extends Repository {
     });
   }
 
-  async rotateQrToken(vehicleId, createToken) {
+  async getOrCreateQrToken(vehicleId, createToken) {
     const vehicleRef = this.vehicles.doc(vehicleId);
     const qrRef = this.qrTokens.doc(vehicleId);
     return this.firestore.runTransaction(async (transaction) => {
-      const vehicleSnapshot = await transaction.get(vehicleRef);
+      const [vehicleSnapshot, qrSnapshot] = await Promise.all([
+        transaction.get(vehicleRef),
+        transaction.get(qrRef),
+      ]);
       if (!vehicleSnapshot.exists) return null;
       const current = recordFromSnapshot(vehicleSnapshot);
       if (current._deleting) return null;
-      const version = (current.qrVersion || 0) + 1;
+      const existing = qrSnapshot.exists ? recordFromSnapshot(qrSnapshot) : null;
+      const isRevoked = Boolean(existing?.revokedAt);
+      const version = existing && !isRevoked
+        ? existing.version
+        : (current.qrVersion || 0) + 1;
       const tokenRecord = createToken(current, version);
-      const updated = {
-        qrVersion: version,
-        updatedAt: new Date().toISOString(),
-      };
+      const updated = { qrVersion: version };
       const { token, ...storedTokenRecord } = tokenRecord;
-      transaction.update(vehicleRef, updated);
+      const previousTokenHashes = existing && !isRevoked
+        ? [
+          ...new Set([
+            ...(existing.previousTokenHashes || []),
+            ...(existing.tokenHash === tokenRecord.tokenHash ? [] : [existing.tokenHash]),
+          ]),
+        ]
+        : [];
+      if (current.qrVersion !== version) transaction.update(vehicleRef, updated);
       transaction.set(qrRef, {
         vehicleId,
         ...storedTokenRecord,
+        previousTokenHashes,
       });
-      return {
-        vehicle: { ...current, ...updated },
-        token,
-        expiresAt: tokenRecord.expiresAt,
-      };
+      return { vehicle: { ...current, ...updated }, token };
     });
   }
 
@@ -617,6 +635,16 @@ class FirestoreRepository extends Repository {
 
   async listMessagesBySender(senderId) {
     return this._records(this.messages.where('senderId', '==', senderId), 'desc');
+  }
+
+  async listMessagesByParticipant(userId) {
+    const [sent, received] = await Promise.all([
+      this._records(this.messages.where('senderId', '==', userId), 'desc'),
+      this._records(this.messages.where('recipientId', '==', userId), 'desc'),
+    ]);
+    return [...new Map(
+      [...sent, ...received].map((message) => [message.id, message]),
+    ).values()];
   }
 
   async listMessagesByVehicle(vehicleId) {

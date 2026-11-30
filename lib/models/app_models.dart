@@ -79,6 +79,8 @@ class AppMessage {
     required this.classification,
     required this.sentByPublic,
     this.isRead = false,
+    this.classificationConfidence,
+    this.classificationReason,
   });
 
   final String id;
@@ -89,6 +91,8 @@ class AppMessage {
   final MessageClassification classification;
   final bool sentByPublic;
   final bool isRead;
+  final double? classificationConfidence;
+  final String? classificationReason;
 
   AppMessage copyWith({bool? isRead}) => AppMessage(
         id: id,
@@ -99,6 +103,8 @@ class AppMessage {
         classification: classification,
         sentByPublic: sentByPublic,
         isRead: isRead ?? this.isRead,
+        classificationConfidence: classificationConfidence,
+        classificationReason: classificationReason,
       );
 }
 

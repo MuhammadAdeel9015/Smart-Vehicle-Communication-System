@@ -87,7 +87,8 @@ class _OwnerHomeState extends State<OwnerHome> {
               }
               final vehicles = snapshot.data!.$1;
               final messages = snapshot.data!.$2;
-              final unread = messages.where((message) => !message.isRead).length;
+              final unread =
+                  messages.where((message) => !message.isRead).length;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -286,7 +287,8 @@ class _PublicHomeState extends State<PublicHome> {
           const _StepTile(
             number: '03',
             title: 'Owner receives it',
-            subtitle: 'Your message is delivered without exposing your identity.',
+            subtitle:
+                'Your message is delivered without exposing your identity.',
           ),
           const SizedBox(height: 16),
           SectionTitle(
@@ -565,8 +567,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                           ),
                           title: Text(
                             user.name,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w800),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
                           ),
                           subtitle: Text('${user.email}\n${user.role.label}'),
                           isThreeLine: true,
@@ -635,26 +636,24 @@ class _AdminVehiclesScreenState extends State<AdminVehiclesScreen> {
                 );
               }
               return Column(
-                children: vehicles
-                    .map(
-                      (apiVehicle) {
-                        final vehicle = apiVehicle.toAppVehicle();
-                        return Card(
-                        child: ListTile(
-                          leading: const Icon(
-                            Icons.directions_car_outlined,
-                            color: AppColors.blue,
-                          ),
-                          title: Text(vehicle.name),
-                          subtitle: Text(
-                            '${vehicle.description}\nVehicle ID: ${apiVehicle.id}',
-                          ),
-                          isThreeLine: true,
+                children: vehicles.map(
+                  (apiVehicle) {
+                    final vehicle = apiVehicle.toAppVehicle();
+                    return Card(
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.directions_car_outlined,
+                          color: AppColors.blue,
                         ),
-                      );
-                      },
-                    )
-                    .toList(),
+                        title: Text(vehicle.name),
+                        subtitle: Text(
+                          '${vehicle.description}\nVehicle ID: ${apiVehicle.id}',
+                        ),
+                        isThreeLine: true,
+                      ),
+                    );
+                  },
+                ).toList(),
               );
             },
           ),
@@ -961,9 +960,17 @@ class _DashboardMessageTile extends StatelessWidget {
           leading: const CircleAvatar(
             child: Icon(Icons.message_outlined),
           ),
-          title: Text(ownerView ? 'Anonymous sender' : 'Sent message'),
+          title: Text(
+            ownerView
+                ? message.sentByPublic
+                    ? 'Anonymous sender'
+                    : 'Your reply'
+                : message.sentByPublic
+                    ? 'Sent message'
+                    : 'Vehicle owner reply',
+          ),
           subtitle: Text(
-            '${message.category.label} • ${message.content}',
+            '${message.classification.label} • ${message.category.label} • ${message.content}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),

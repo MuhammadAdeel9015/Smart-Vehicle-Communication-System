@@ -203,8 +203,7 @@ void main() {
     expect(find.text('private-sender-id'), findsNothing);
     expect(find.text('private-owner-id'), findsNothing);
     expect(find.text('private@example.test'), findsNothing);
-    expect(find.text('Normal'), findsNothing);
-    expect(find.textContaining('classification'), findsNothing);
+    expect(find.text('Normal'), findsWidgets);
 
     await tester.tap(find.text('Anonymous sender'));
     await tester.pumpAndSettle();
@@ -212,6 +211,221 @@ void main() {
     expect(find.text('private-sender-id'), findsNothing);
     expect(find.text('private-owner-id'), findsNothing);
     expect(find.text('Read'), findsOneWidget);
+  });
+
+  testWidgets('classification metadata drives the inbox filters',
+      (tester) async {
+    final client = _client((request) async {
+      expect(request.method, 'GET');
+      return http.Response(
+        jsonEncode({
+          'data': [
+            _messageJson(
+              extraFields: const {
+                'id': 'normal-message',
+                'senderRole': 'public',
+                'content': 'Could you check the parking sign?',
+              },
+            ),
+            _messageJson(
+              extraFields: const {
+                'id': 'urgent-message',
+                'senderRole': 'public',
+                'content': 'There was an accident near the entrance.',
+                'classification': {
+                  'category': 'urgent',
+                  'confidence': 0.96,
+                  'reason': 'Vehicle emergency indicators detected.',
+                },
+              },
+            ),
+            _messageJson(
+              extraFields: const {
+                'id': 'spam-message',
+                'senderRole': 'public',
+                'content': 'You idiot, my car was stolen.',
+                'classification': {
+                  'category': 'spam',
+                  'confidence': 0.98,
+                  'reason': 'Contains abusive or insulting language.',
+                },
+              },
+            ),
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
+        home: MessagesScreen(
+          ownerMode: true,
+          api: MessageApiService(client: client),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could you check the parking sign?'), findsOneWidget);
+    expect(
+        find.text('There was an accident near the entrance.'), findsOneWidget);
+    expect(find.text('You idiot, my car was stolen.'), findsOneWidget);
+    expect(find.text('Parking issue'), findsWidgets);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Normal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Could you check the parking sign?'), findsOneWidget);
+    expect(find.text('There was an accident near the entrance.'), findsNothing);
+    expect(find.text('You idiot, my car was stolen.'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text('There was an accident near the entrance.'), findsOneWidget);
+    expect(find.text('You idiot, my car was stolen.'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Urgent'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text('There was an accident near the entrance.'), findsOneWidget);
+    expect(find.text('Could you check the parking sign?'), findsNothing);
+    expect(find.text('You idiot, my car was stolen.'), findsNothing);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Spam'));
+    await tester.pumpAndSettle();
+    expect(find.text('You idiot, my car was stolen.'), findsOneWidget);
+    expect(find.text('There was an accident near the entrance.'), findsNothing);
+  });
+
+  testWidgets('owner can reply to a public message using the authenticated API',
+      (tester) async {
+    var replyRequests = 0;
+    final client = _client((request) async {
+      if (request.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'data': [
+              _messageJson(
+                extraFields: const {
+                  'senderRole': 'public',
+                  'classification': {
+                    'category': 'normal',
+                    'confidence': 0.76,
+                    'reason': 'No abusive or urgent indicators detected.',
+                  },
+                },
+              ),
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (request.method == 'PATCH') {
+        expect(request.url.path, '/api/messages/$_messageId/read');
+        return http.Response(
+          jsonEncode({'data': _messageJson(isRead: true)}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/messages/$_messageId/reply');
+      expect(
+          jsonDecode(request.body), {'content': 'I will move it right away.'});
+      replyRequests++;
+      return http.Response(
+        jsonEncode({
+          'data': _messageJson(
+            extraFields: const {
+              'id': 'owner-reply',
+              'senderRole': 'owner',
+              'classification': {
+                'category': 'normal',
+                'confidence': 0.76,
+                'reason': 'No abusive or urgent indicators detected.',
+              },
+            },
+          ),
+        }),
+        201,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
+        home: MessagesScreen(
+          ownerMode: true,
+          api: MessageApiService(client: client),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Anonymous sender'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Reply to public user'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField),
+      'I will move it right away.',
+    );
+    await tester.ensureVisible(find.text('Send reply'));
+    await tester.tap(find.text('Send reply'));
+    await tester.pumpAndSettle();
+
+    expect(replyRequests, 1);
+    expect(find.text('Your reply was sent.'), findsOneWidget);
+  });
+
+  testWidgets('public history displays an owner reply and its classification',
+      (tester) async {
+    final client = _client((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/messages');
+      return http.Response(
+        jsonEncode({
+          'data': [
+            _messageJson(
+              extraFields: const {
+                'id': 'owner-reply',
+                'senderRole': 'owner',
+                'content': 'The road is clear now.',
+                'classification': {
+                  'category': 'urgent',
+                  'confidence': 0.96,
+                  'reason': 'Vehicle emergency indicators detected.',
+                },
+              },
+            ),
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(splashFactory: NoSplash.splashFactory),
+        home: MessagesScreen(
+          ownerMode: false,
+          api: MessageApiService(client: client),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Vehicle owner reply'), findsOneWidget);
+    expect(find.text('The road is clear now.'), findsOneWidget);
+    expect(find.text('Urgent'), findsWidgets);
   });
 
   testWidgets('submission API errors are visible without a success screen',
@@ -290,6 +504,8 @@ void main() {
 
     expect(find.text('Message history is unavailable'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(requestCount, 2);

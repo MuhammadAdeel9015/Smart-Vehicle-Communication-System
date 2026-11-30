@@ -6,6 +6,24 @@ import '../services/api/api_exception.dart';
 import '../services/api/message_api_service.dart';
 import '../widgets/app_widgets.dart';
 
+enum _MessageFilter { all, normal, urgent, spam }
+
+extension _MessageFilterLabel on _MessageFilter {
+  String get label => switch (this) {
+        _MessageFilter.all => 'All',
+        _MessageFilter.normal => 'Normal',
+        _MessageFilter.urgent => 'Urgent',
+        _MessageFilter.spam => 'Spam',
+      };
+
+  MessageClassification? get classification => switch (this) {
+        _MessageFilter.all => null,
+        _MessageFilter.normal => MessageClassification.normal,
+        _MessageFilter.urgent => MessageClassification.urgent,
+        _MessageFilter.spam => MessageClassification.spam,
+      };
+}
+
 class MessagesScreen extends StatelessWidget {
   const MessagesScreen({
     super.key,
@@ -66,6 +84,7 @@ class _MessageListScreen extends StatefulWidget {
 
 class _MessageListScreenState extends State<_MessageListScreen> {
   late Future<List<AppMessage>> _messages;
+  _MessageFilter _filter = _MessageFilter.all;
 
   @override
   void initState() {
@@ -108,6 +127,22 @@ class _MessageListScreenState extends State<_MessageListScreen> {
               ],
             ),
           ),
+          Material(
+            type: MaterialType.transparency,
+            child: Wrap(
+              spacing: 8,
+              children: _MessageFilter.values
+                  .map(
+                    (filter) => ChoiceChip(
+                      label: Text(filter.label),
+                      selected: _filter == filter,
+                      onSelected: (_) => setState(() => _filter = filter),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
           FutureBuilder<List<AppMessage>>(
             future: _messages,
             builder: (context, snapshot) {
@@ -147,8 +182,22 @@ class _MessageListScreenState extends State<_MessageListScreen> {
                   icon: Icons.mark_chat_unread_outlined,
                 );
               }
+              final selectedClassification = _filter.classification;
+              final filteredMessages = selectedClassification == null
+                  ? messages
+                  : messages
+                      .where((message) =>
+                          message.classification == selectedClassification)
+                      .toList();
+              if (filteredMessages.isEmpty) {
+                return EmptyState(
+                  title: 'No ${_filter.label.toLowerCase()} messages',
+                  message: 'Choose All to view every message.',
+                  icon: Icons.filter_list_off_rounded,
+                );
+              }
               return Column(
-                children: messages
+                children: filteredMessages
                     .map(
                       (message) => _ApiMessageTile(
                         message: message,
@@ -197,6 +246,13 @@ class _ApiMessageTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = message.createdAt;
+    final senderLabel = ownerView
+        ? message.sentByPublic
+            ? 'Anonymous sender'
+            : 'Your reply'
+        : message.sentByPublic
+            ? 'Your sent message'
+            : 'Vehicle owner reply';
     return Card(
       child: InkWell(
         onTap: onTap,
@@ -218,7 +274,7 @@ class _ApiMessageTile extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      ownerView ? 'Anonymous sender' : 'Sent message',
+                      senderLabel,
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 13,
@@ -243,6 +299,10 @@ class _ApiMessageTile extends StatelessWidget {
                 children: [
                   Chip(
                     label: Text(message.category.label),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  Chip(
+                    label: Text(message.classification.label),
                     visualDensity: VisualDensity.compact,
                   ),
                   if (ownerView && !message.isRead)
@@ -278,14 +338,25 @@ class MessageDetailsScreen extends StatefulWidget {
 
 class _MessageDetailsScreenState extends State<MessageDetailsScreen> {
   late AppMessage _message;
+  late final TextEditingController _replyController;
   bool _isMarkingRead = false;
+  bool _isSubmittingReply = false;
   String? _readError;
+  String? _replyError;
+  bool _replySent = false;
 
   @override
   void initState() {
     super.initState();
     _message = widget.message;
+    _replyController = TextEditingController();
     if (widget.ownerView && !_message.isRead) _markRead();
+  }
+
+  @override
+  void dispose() {
+    _replyController.dispose();
+    super.dispose();
   }
 
   @override
@@ -319,9 +390,7 @@ class _MessageDetailsScreenState extends State<MessageDetailsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                widget.ownerView
-                                    ? 'Anonymous sender'
-                                    : 'Your sent message',
+                                _messageSenderLabel,
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w800),
                               ),
@@ -347,6 +416,26 @@ class _MessageDetailsScreenState extends State<MessageDetailsScreen> {
                       label: 'Category',
                       value: _message.category.label,
                     ),
+                    const SizedBox(height: 10),
+                    _DetailRow(
+                      label: 'Classification',
+                      value: _message.classification.label,
+                    ),
+                    if (_message.classificationConfidence != null) ...[
+                      const SizedBox(height: 10),
+                      _DetailRow(
+                        label: 'Confidence',
+                        value:
+                            '${(_message.classificationConfidence! * 100).round()}%',
+                      ),
+                    ],
+                    if (_message.classificationReason != null) ...[
+                      const SizedBox(height: 10),
+                      _DetailRow(
+                        label: 'Reason',
+                        value: _message.classificationReason!,
+                      ),
+                    ],
                     if (widget.ownerView) ...[
                       const SizedBox(height: 10),
                       _DetailRow(
@@ -358,6 +447,10 @@ class _MessageDetailsScreenState extends State<MessageDetailsScreen> {
                 ),
               ),
             ),
+            if (widget.ownerView && _message.sentByPublic) ...[
+              const SizedBox(height: 14),
+              _buildReplyComposer(),
+            ],
             if (!widget.ownerView) ...[
               const SizedBox(height: 14),
               FilledButton.tonalIcon(
@@ -369,6 +462,91 @@ class _MessageDetailsScreenState extends State<MessageDetailsScreen> {
           ],
         ),
       );
+
+  String get _messageSenderLabel => widget.ownerView
+      ? _message.sentByPublic
+          ? 'Anonymous sender'
+          : 'Your reply'
+      : _message.sentByPublic
+          ? 'Your sent message'
+          : 'Vehicle owner reply';
+
+  Widget _buildReplyComposer() => Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Reply to public user',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _replyController,
+                minLines: 2,
+                maxLines: 5,
+                maxLength: 500,
+                enabled: !_isSubmittingReply && !_replySent,
+                decoration: const InputDecoration(
+                  hintText: 'Write a reply...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (_replyError != null) ...[
+                const SizedBox(height: 8),
+                InfoBanner(text: _replyError!, warning: true),
+              ],
+              if (_replySent) ...[
+                const SizedBox(height: 8),
+                const InfoBanner(text: 'Your reply was sent.'),
+              ],
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed:
+                    _isSubmittingReply || _replySent ? null : _submitReply,
+                icon: _isSubmittingReply
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.reply_rounded),
+                label: Text(_isSubmittingReply ? 'Sending...' : 'Send reply'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _submitReply() async {
+    final content = _replyController.text.trim();
+    if (content.length < 8) {
+      setState(() => _replyError = 'Please enter at least 8 characters.');
+      return;
+    }
+    if (content.length > 500) {
+      setState(() => _replyError = 'Replies can be up to 500 characters.');
+      return;
+    }
+    setState(() {
+      _isSubmittingReply = true;
+      _replyError = null;
+    });
+    try {
+      await widget.api.replyToMessage(_message.id, content: content);
+      if (mounted) {
+        setState(() {
+          _replySent = true;
+          _replyController.clear();
+        });
+      }
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _replyError = error.message);
+    } finally {
+      if (mounted) setState(() => _isSubmittingReply = false);
+    }
+  }
 
   Future<void> _markRead() async {
     setState(() {
@@ -631,195 +809,194 @@ class MessageConfirmationScreen extends StatelessWidget {
 }
 
 class SubmitComplaintScreen extends StatefulWidget {
-      const SubmitComplaintScreen({
-        super.key,
-        required this.vehicle,
-        required this.vehicleToken,
-        required this.api,
-      });
+  const SubmitComplaintScreen({
+    super.key,
+    required this.vehicle,
+    required this.vehicleToken,
+    required this.api,
+  });
 
-      final Vehicle vehicle;
-      final String vehicleToken;
-      final MessageApiService api;
+  final Vehicle vehicle;
+  final String vehicleToken;
+  final MessageApiService api;
 
-      @override
-      State<SubmitComplaintScreen> createState() => _SubmitComplaintScreenState();
+  @override
+  State<SubmitComplaintScreen> createState() => _SubmitComplaintScreenState();
 }
 
 class _SubmitComplaintScreenState extends State<SubmitComplaintScreen> {
-      final _formKey = GlobalKey<FormState>();
-      final _contentController = TextEditingController();
-      MessageCategory _category = MessageCategory.other;
-      bool _isSubmitting = false;
-      String? _errorMessage;
+  final _formKey = GlobalKey<FormState>();
+  final _contentController = TextEditingController();
+  MessageCategory _category = MessageCategory.other;
+  bool _isSubmitting = false;
+  String? _errorMessage;
 
-      @override
-      void dispose() {
-        _contentController.dispose();
-        super.dispose();
-      }
+  @override
+  void dispose() {
+    _contentController.dispose();
+    super.dispose();
+  }
 
-      @override
-      Widget build(BuildContext context) => Scaffold(
-            appBar: AppBar(title: const Text('Report a vehicle issue')),
-            body: SafeArea(
-              child: Form(
-                key: _formKey,
-                child: ListView(
-                  padding: const EdgeInsets.all(20),
-                  children: [
-                    Text(
-                      widget.vehicle.name,
-                      style: const TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text(
-                      widget.vehicle.description,
-                      style: const TextStyle(color: AppColors.muted),
-                    ),
-                    const SizedBox(height: 18),
-                    const Text(
-                      'Issue category',
-                      style: TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: MessageCategory.values
-                          .map(
-                            (category) => ChoiceChip(
-                              avatar: Icon(category.icon, size: 17),
-                              label: Text(category.label),
-                              selected: _category == category,
-                              onSelected: (_) =>
-                                  setState(() => _category = category),
-                            ),
-                          )
-                          .toList(),
-                    ),
-                    const SizedBox(height: 18),
-                    TextFormField(
-                      controller: _contentController,
-                      minLines: 4,
-                      maxLines: 7,
-                      maxLength: 1000,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: const InputDecoration(
-                        labelText: 'Describe the issue',
-                        alignLabelWithHint: true,
-                      ),
-                      validator: (value) =>
-                          value == null || value.trim().length < 8
-                              ? 'Please enter at least 8 characters'
-                              : null,
-                    ),
-                    const SizedBox(height: 12),
-                    const InfoBanner(
-                      text:
-                          'Your report is anonymous. Do not include personal or sensitive information.',
-                    ),
-                    if (_errorMessage != null) ...[
-                      const SizedBox(height: 12),
-                      InfoBanner(text: _errorMessage!, warning: true),
-                    ],
-                    const SizedBox(height: 18),
-                    FilledButton.icon(
-                      onPressed: _isSubmitting ? null : _submit,
-                      icon: _isSubmitting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.flag_outlined),
-                      label: Text(
-                        _isSubmitting ? 'Submitting...' : 'Submit report',
-                      ),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(52),
-                      ),
-                    ),
-                  ],
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Report a vehicle issue')),
+        body: SafeArea(
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  widget.vehicle.name,
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
-              ),
+                Text(
+                  widget.vehicle.description,
+                  style: const TextStyle(color: AppColors.muted),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Issue category',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: MessageCategory.values
+                      .map(
+                        (category) => ChoiceChip(
+                          avatar: Icon(category.icon, size: 17),
+                          label: Text(category.label),
+                          selected: _category == category,
+                          onSelected: (_) =>
+                              setState(() => _category = category),
+                        ),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 18),
+                TextFormField(
+                  controller: _contentController,
+                  minLines: 4,
+                  maxLines: 7,
+                  maxLength: 1000,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Describe the issue',
+                    alignLabelWithHint: true,
+                  ),
+                  validator: (value) => value == null || value.trim().length < 8
+                      ? 'Please enter at least 8 characters'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                const InfoBanner(
+                  text:
+                      'Your report is anonymous. Do not include personal or sensitive information.',
+                ),
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  InfoBanner(text: _errorMessage!, warning: true),
+                ],
+                const SizedBox(height: 18),
+                FilledButton.icon(
+                  onPressed: _isSubmitting ? null : _submit,
+                  icon: _isSubmitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.flag_outlined),
+                  label: Text(
+                    _isSubmitting ? 'Submitting...' : 'Submit report',
+                  ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                ),
+              ],
             ),
-          );
+          ),
+        ),
+      );
 
-      Future<void> _submit() async {
-        if (_isSubmitting || !(_formKey.currentState?.validate() ?? false)) return;
-        setState(() {
-          _isSubmitting = true;
-          _errorMessage = null;
-        });
-        try {
-          await widget.api.submitComplaint(
-            vehicleToken: widget.vehicleToken,
-            category: _category,
-            content: _contentController.text.trim(),
-          );
-          if (!mounted) return;
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute<void>(
-              builder: (_) => const _ComplaintConfirmationScreen(),
-            ),
-          );
-        } on ApiException catch (error) {
-          if (mounted) setState(() => _errorMessage = error.message);
-        } finally {
-          if (mounted) setState(() => _isSubmitting = false);
-        }
-      }
+  Future<void> _submit() async {
+    if (_isSubmitting || !(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+    try {
+      await widget.api.submitComplaint(
+        vehicleToken: widget.vehicleToken,
+        category: _category,
+        content: _contentController.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => const _ComplaintConfirmationScreen(),
+        ),
+      );
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _errorMessage = error.message);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
 }
 
 class _ComplaintConfirmationScreen extends StatelessWidget {
-      const _ComplaintConfirmationScreen();
+  const _ComplaintConfirmationScreen();
 
-      @override
-      Widget build(BuildContext context) => Scaffold(
-            body: SafeArea(
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.check_circle_outline_rounded,
-                        color: AppColors.green,
-                        size: 64,
-                      ),
-                      const SizedBox(height: 18),
-                      const Text(
-                        'Report submitted',
-                        style: TextStyle(
-                          color: AppColors.navy,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Your anonymous report was received.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.muted),
-                      ),
-                      const SizedBox(height: 20),
-                      FilledButton(
-                        onPressed: () => Navigator.of(context).popUntil(
-                          (route) => route.isFirst,
-                        ),
-                        child: const Text('Done'),
-                      ),
-                    ],
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline_rounded,
+                    color: AppColors.green,
+                    size: 64,
                   ),
-                ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Report submitted',
+                    style: TextStyle(
+                      color: AppColors.navy,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Your anonymous report was received.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.muted),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).popUntil(
+                      (route) => route.isFirst,
+                    ),
+                    child: const Text('Done'),
+                  ),
+                ],
               ),
             ),
-          );
+          ),
+        ),
+      );
 }
 
 class _DetailRow extends StatelessWidget {

@@ -63,18 +63,9 @@ void main() {
     addTearDown(services.close);
 
     await _openRegistration(tester, services);
-    await tester.enterText(
-      find.byType(TextFormField).at(1),
-      'taylor@example.test',
-    );
-    await tester.enterText(
-      find.byType(TextFormField).at(2),
-      'ValidPass123!',
-    );
-    await tester.enterText(
-      find.byType(TextFormField).at(3),
-      'ValidPass123!',
-    );
+    await tester.enterText(_field('Email address'), 'taylor@example.test');
+    await tester.enterText(_field('Password'), 'ValidPass123!');
+    await tester.enterText(_field('Confirm password'), 'ValidPass123!');
     await tester.ensureVisible(find.text('Create account'));
     await tester.tap(find.text('Create account'));
     await tester.pumpAndSettle();
@@ -222,20 +213,13 @@ Future<void> _selectPublicRole(WidgetTester tester) async {
 }
 
 Future<void> _enterRegistrationDetails(WidgetTester tester) async {
-  await tester.enterText(find.byType(TextFormField).at(0), 'Taylor Example');
-  await tester.enterText(
-    find.byType(TextFormField).at(1),
-    'taylor@example.test',
-  );
-  await tester.enterText(
-    find.byType(TextFormField).at(2),
-    'ValidPass123!',
-  );
-  await tester.enterText(
-    find.byType(TextFormField).at(3),
-    'ValidPass123!',
-  );
+  await tester.enterText(_field('Full name'), 'Taylor Example');
+  await tester.enterText(_field('Email address'), 'taylor@example.test');
+  await tester.enterText(_field('Password'), 'ValidPass123!');
+  await tester.enterText(_field('Confirm password'), 'ValidPass123!');
 }
+
+Finder _field(String label) => find.widgetWithText(TextFormField, label);
 
 ApiServices _createServices(
   MemoryApiTokenStorage storage,

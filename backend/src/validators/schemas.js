@@ -23,6 +23,11 @@ const schemas = {
     email: { required: true, validate: isEmail },
     password: { required: true, validate: isString(10, 128) },
     role: { required: true, validate: (value) => ['owner', 'public'].includes(value) },
+    phone: {
+      validate: (value) => value === null
+        || value === ''
+        || isString(7, 30, /^\+?[0-9][0-9 ()-]{5,28}$/)(value),
+    },
   },
   login: {
     email: { required: true, validate: isEmail },
@@ -31,6 +36,7 @@ const schemas = {
   profile: {
     name: { validate: isString(2, 80) },
     email: { validate: isEmail },
+    phone: { validate: isString(7, 30, /^\+?[0-9][0-9 ()-]{5,28}$/) },
   },
   vehicle: {
     make: { required: true, validate: isString(1, 60) },
@@ -55,6 +61,9 @@ const schemas = {
       required: true,
       validate: (value) => ['parking', 'safety', 'lights', 'damage', 'other'].includes(value),
     },
+    content: { required: true, validate: isString(8, 500) },
+  },
+  messageReply: {
     content: { required: true, validate: isString(8, 500) },
   },
   complaint: {

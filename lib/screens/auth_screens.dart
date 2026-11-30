@@ -328,6 +328,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   AppRole _role = AppRole.owner;
@@ -339,6 +340,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     _confirmController.dispose();
     super.dispose();
@@ -376,6 +378,18 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   ),
                   validator: _emailValidator,
                 ),
+                if (_role == AppRole.owner) ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _phoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Phone number (optional)',
+                      prefixIcon: Icon(Icons.phone_outlined),
+                    ),
+                    validator: _phoneValidator,
+                  ),
+                ],
                 const SizedBox(height: 12),
                 DropdownButtonFormField<AppRole>(
                   initialValue: _role,
@@ -476,6 +490,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         email: _emailController.text.trim(),
         password: _passwordController.text,
         role: _role,
+        phone: _role == AppRole.owner && _phoneController.text.trim().isNotEmpty
+            ? _phoneController.text.trim()
+            : null,
       );
       if (mounted) widget.onAuthenticated(user);
     } on ApiException catch (error) {
@@ -805,4 +822,12 @@ String? _emailValidator(String? value) {
     return 'Enter a valid email address';
   }
   return null;
+}
+
+String? _phoneValidator(String? value) {
+  final phone = value?.trim() ?? '';
+  if (phone.isEmpty) return null;
+  return RegExp(r'^\+?[0-9][0-9 ()-]{5,28}$').hasMatch(phone)
+      ? null
+      : 'Enter a valid phone number';
 }

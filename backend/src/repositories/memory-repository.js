@@ -134,15 +134,31 @@ class MemoryRepository extends Repository {
     return true;
   }
 
-  async rotateQrToken(vehicleId, createToken) {
+  async getOrCreateQrToken(vehicleId, createToken) {
     const vehicle = this.vehicles.get(vehicleId);
     if (!vehicle) return null;
-    const version = (vehicle.qrVersion || 0) + 1;
+    const existing = this.qrTokens.get(vehicleId);
+    const isRevoked = Boolean(existing?.revokedAt);
+    const version = existing && !isRevoked
+      ? existing.version
+      : (vehicle.qrVersion || 0) + 1;
     const issued = createToken({ ...vehicle, qrVersion: version }, version);
-    Object.assign(vehicle, { qrVersion: version, updatedAt: new Date().toISOString() });
     const { token, ...stored } = issued;
-    this.qrTokens.set(vehicleId, { vehicleId, ...stored });
-    return { vehicle: { ...vehicle }, token, expiresAt: issued.expiresAt };
+    const previousTokenHashes = existing && !isRevoked
+      ? [
+        ...new Set([
+          ...(existing.previousTokenHashes || []),
+          ...(existing.tokenHash === issued.tokenHash ? [] : [existing.tokenHash]),
+        ]),
+      ]
+      : [];
+    Object.assign(vehicle, { qrVersion: version });
+    this.qrTokens.set(vehicleId, {
+      vehicleId,
+      ...stored,
+      previousTokenHashes,
+    });
+    return { vehicle: { ...vehicle }, token };
   }
 
   async findQrTokenByVehicleId(vehicleId) {
@@ -174,6 +190,14 @@ class MemoryRepository extends Repository {
   async listMessagesBySender(senderId) {
     return [...this.messages.values()]
       .filter((record) => record.senderId === senderId)
+      .map((record) => ({ ...record }));
+  }
+
+  async listMessagesByParticipant(userId) {
+    return [...this.messages.values()]
+      .filter((record) => (
+        record.senderId === userId || record.recipientId === userId
+      ))
       .map((record) => ({ ...record }));
   }
 

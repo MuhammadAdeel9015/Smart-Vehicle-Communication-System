@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -473,6 +472,7 @@ class VehicleDetailsScreen extends StatefulWidget {
   const VehicleDetailsScreen({
     super.key,
     required this.vehicle,
+    this.ownerPhone,
     this.api,
     this.messageApi,
     this.messageVehicleToken,
@@ -480,6 +480,7 @@ class VehicleDetailsScreen extends StatefulWidget {
   });
 
   final Vehicle vehicle;
+  final String? ownerPhone;
   final VehicleApiService? api;
   final MessageApiService? messageApi;
   final String? messageVehicleToken;
@@ -490,15 +491,11 @@ class VehicleDetailsScreen extends StatefulWidget {
 }
 
 class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
-  // Browser timers overflow above 2^31-1 milliseconds (~24.8 days).
-  static const _maxQrExpiryTimerDelay = Duration(days: 24);
-
   late Vehicle _vehicle;
   bool _isDeleting = false;
   bool _isQrLoading = false;
   String? _qrError;
   ApiQrToken? _qrToken;
-  Timer? _qrExpiryTimer;
 
   @override
   void initState() {
@@ -516,12 +513,6 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     if (widget.showOwnerControls) {
       _loadQrToken();
     }
-  }
-
-  @override
-  void dispose() {
-    _qrExpiryTimer?.cancel();
-    super.dispose();
   }
 
   @override
@@ -563,6 +554,10 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               ),
             ),
             const SizedBox(height: 20),
+            if (!widget.showOwnerControls) ...[
+              _buildOwnerContact(),
+              const SizedBox(height: 18),
+            ],
             if (widget.showOwnerControls) ...[
               const SectionTitle(title: 'Vehicle QR code'),
               const SizedBox(height: 6),
@@ -650,6 +645,19 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     );
   }
 
+  Widget _buildOwnerContact() {
+    final phone = widget.ownerPhone?.trim();
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.phone_outlined),
+        title: const Text('Owner phone'),
+        subtitle: Text(phone == null || phone.isEmpty
+            ? 'Phone number unavailable'
+            : phone),
+      ),
+    );
+  }
+
   void _openComplaintComposer() {
     final api = widget.messageApi;
     final vehicleToken = widget.messageVehicleToken;
@@ -730,9 +738,9 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                   children: [
                     SecureVehicleQrCode(token: _qrToken!.token),
                     const SizedBox(height: 8),
-                    Text(
-                      'Expires ${_formatExpiry(_qrToken!.expiresAt)}',
-                      style: const TextStyle(
+                    const Text(
+                      'Permanent QR code - does not expire',
+                      style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: AppColors.muted,
                       ),
@@ -758,11 +766,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _confirmQrRefresh,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('Refresh secure QR'),
-                    ),
+                    const Text('Save or print this code as a vehicle sticker.'),
                   ],
                 )
               else
@@ -779,7 +783,6 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       setState(() => _qrError = 'Secure QR service is unavailable.');
       return;
     }
-    _qrExpiryTimer?.cancel();
     setState(() {
       _isQrLoading = true;
       _qrError = null;
@@ -788,68 +791,19 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     try {
       final token = await api.issueQrToken(_vehicle.id);
       if (!mounted) return;
-      if (token.token.trim().isEmpty ||
-          !token.expiresAt.isAfter(DateTime.now())) {
+      if (token.token.trim().isEmpty) {
         throw const ApiException(
           code: 'INVALID_RESPONSE',
-          message: 'The server returned an invalid or expired QR token.',
+          message: 'The server returned an invalid QR token.',
         );
       }
       setState(() => _qrToken = token);
-      _scheduleQrExpiry(token);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() => _qrError = error.message);
     } finally {
       if (mounted) setState(() => _isQrLoading = false);
     }
-  }
-
-  void _scheduleQrExpiry(ApiQrToken token) {
-    final remaining = token.expiresAt.difference(DateTime.now());
-    final delay = remaining < _maxQrExpiryTimerDelay
-        ? remaining
-        : _maxQrExpiryTimerDelay;
-    _qrExpiryTimer = Timer(delay, () {
-      if (!mounted || !identical(_qrToken, token)) return;
-      if (token.expiresAt.isAfter(DateTime.now())) {
-        _scheduleQrExpiry(token);
-        return;
-      }
-      setState(() {
-        _qrToken = null;
-        _qrError =
-            'This QR code has expired. Generate a new one to continue.';
-      });
-    });
-  }
-
-  Future<void> _confirmQrRefresh() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Refresh secure QR?'),
-        content: const Text(
-          'Issuing a new code revokes the current QR code. Existing copies will stop working.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Refresh'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) await _loadQrToken();
-  }
-
-  String _formatExpiry(DateTime value) {
-    final local = value.toLocal();
-    return '${local.month}/${local.day}/${local.year}';
   }
 
   Future<void> _deleteVehicle() async {
@@ -893,8 +847,8 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   Future<File> _createQrImage() async {
     final qrToken = _qrToken;
-    if (qrToken == null || !qrToken.expiresAt.isAfter(DateTime.now())) {
-      throw StateError('A current secure QR token is not available.');
+    if (qrToken == null) {
+      throw StateError('A secure QR token is not available.');
     }
     final painter = QrPainter(
       data: qrToken.token,

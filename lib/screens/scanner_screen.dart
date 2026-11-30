@@ -146,7 +146,7 @@ class _ScanScreenState extends State<ScanScreen> {
           const SizedBox(height: 14),
           const InfoBanner(
             text:
-                'Only active QR codes issued by the server can be looked up. Vehicle details shown after scanning are limited to public information.',
+                'Secure vehicle QR codes do not expire. Scanning shows public vehicle details and the owner phone number, when provided.',
           ),
         ],
       );
@@ -208,6 +208,7 @@ class _ScanScreenState extends State<ScanScreen> {
         MaterialPageRoute<void>(
           builder: (_) => VehicleDetailsScreen(
             vehicle: apiVehicle.toAppVehicle(),
+            ownerPhone: apiVehicle.ownerPhone,
             showOwnerControls: false,
             messageApi: widget.messageApi,
             messageVehicleToken: token,
@@ -237,7 +238,7 @@ class _ScanScreenState extends State<ScanScreen> {
     }
     if (error.statusCode == 400) return 'This QR code is malformed.';
     if (error.statusCode == 401) {
-      return 'This QR code is invalid, expired, or revoked.';
+      return 'This QR code is invalid or revoked.';
     }
     if (error.statusCode != null && error.statusCode! >= 500) {
       return 'The QR lookup service is unavailable. Try again later.';

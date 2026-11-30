@@ -42,7 +42,6 @@ void main() {
         await VehicleApiService(client: client).issueQrToken('vehicle-123');
 
     expect(issued.token, _qrToken);
-    expect(issued.expiresAt.isAfter(DateTime.now()), isTrue);
   });
 
   test('public lookup sends only the token and filters private fields',
@@ -64,7 +63,7 @@ void main() {
             'ownerId': 'private-owner-id',
             'ownerName': 'Private Owner',
             'email': 'private@example.test',
-            'phone': '555-0100',
+            'ownerPhone': '555-0100',
           },
         }),
         200,
@@ -81,7 +80,30 @@ void main() {
     expect(vehicle.color, 'White');
     expect(vehicle.plate, isNull);
     expect(vehicle.ownerId, isNull);
+    expect(vehicle.ownerPhone, '555-0100');
     expect(vehicle.toAppVehicle().description, '2022  •  White');
+  });
+
+  test('public lookup handles a missing owner phone number', () async {
+    final client = _client((_) async => http.Response(
+          jsonEncode({
+            'data': {
+              'id': 'vehicle-123',
+              'make': 'Honda',
+              'model': 'Civic',
+              'year': 2022,
+              'color': 'White',
+              'ownerPhone': null,
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        ));
+    addTearDown(client.close);
+
+    final vehicle = await QrApiService(client: client).validate(_qrToken);
+
+    expect(vehicle.ownerPhone, isNull);
   });
 
   test('invalid QR tokens surface the backend rejection', () async {
@@ -169,7 +191,48 @@ void main() {
     final qr =
         tester.widget<SecureVehicleQrCode>(find.byType(SecureVehicleQrCode));
     expect(qr.token, _qrToken);
-    expect(find.textContaining('Expires '), findsOneWidget);
+    expect(find.text('Permanent QR code - does not expire'), findsOneWidget);
+    expect(find.textContaining('Expires '), findsNothing);
+    expect(find.text('Share QR'), findsOneWidget);
+    expect(find.text('Save QR'), findsOneWidget);
+  });
+
+  testWidgets('public vehicle details display the owner phone directly',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: VehicleDetailsScreen(
+          vehicle: Vehicle(
+            id: 'vehicle-123',
+            make: 'Honda',
+            model: 'Civic',
+            year: 2022,
+            color: 'White',
+            plate: '',
+          ),
+          ownerPhone: '555-0100',
+          showOwnerControls: false,
+        ),
+      ),
+    );
+
+    expect(find.text('Owner phone'), findsOneWidget);
+    expect(find.text('555-0100'), findsOneWidget);
+    expect(find.text('Send an anonymous message'), findsOneWidget);
+  });
+
+  testWidgets('public vehicle details explain when the owner phone is missing',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VehicleDetailsScreen(
+          vehicle: _vehicle(),
+          showOwnerControls: false,
+        ),
+      ),
+    );
+
+    expect(find.text('Phone number unavailable'), findsOneWidget);
   });
 
   testWidgets('owner QR issuance failure is shown with a retry option',
@@ -208,13 +271,7 @@ ApiClient _client(Future<http.Response> Function(http.Request) handler) =>
       httpClient: MockClient(handler),
     );
 
-Map<String, Object> _tokenResponse() => {
-      'token': _qrToken,
-      'expiresAt': DateTime.now()
-          .add(const Duration(days: 30))
-          .toUtc()
-          .toIso8601String(),
-    };
+Map<String, Object> _tokenResponse() => {'token': _qrToken};
 
 Vehicle _vehicle() => const Vehicle(
       id: 'vehicle-123',

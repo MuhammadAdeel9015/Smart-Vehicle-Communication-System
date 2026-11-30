@@ -35,6 +35,9 @@ migrate_working_dir/
 **/node_modules/
 **/build/
 **/coverage/
+**/.gradle/
+*.apk
+*.aab
 backend/.vercel/
 backend/migration-exports/
 

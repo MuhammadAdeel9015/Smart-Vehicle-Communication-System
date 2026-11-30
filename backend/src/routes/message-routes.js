@@ -10,6 +10,13 @@ function createMessageRoutes(authService, communicationService) {
   router.use(requireAuthentication(authService));
   router.post('/', requireRoles('public'), validateBody(schemas.message), controller.send);
   router.post('/complaints', requireRoles('public'), validateBody(schemas.complaint), controller.complain);
+  router.post(
+    '/:id/reply',
+    requireRoles('owner'),
+    validateIdParam(),
+    validateBody(schemas.messageReply),
+    controller.reply,
+  );
   router.get('/', requireRoles('owner', 'public'), controller.history);
   router.patch('/:id/read', requireRoles('owner'), validateIdParam(), controller.markRead);
   return router;
