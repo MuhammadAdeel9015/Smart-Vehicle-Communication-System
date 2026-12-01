@@ -70,6 +70,27 @@ test('health endpoint reports temporary storage and security headers', async (t)
   assert.equal(response.headers.get('x-powered-by'), null);
 });
 
+test('root endpoint responds while repository readiness is pending', async (t) => {
+  const repository = new MemoryRepository();
+  repository.healthCheck = () => new Promise(() => {});
+  const app = createApp({ config: baseConfig, repository });
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  t.after(() => new Promise((resolve, reject) => {
+    server.close((error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  }));
+
+  const response = await request(
+    `http://127.0.0.1:${server.address().port}`,
+    '/',
+  );
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.data, { data: { status: 'ok' } });
+});
+
 test('API rate limits return a structured 429 response', async (t) => {
   const baseUrl = await startApi(t, { rateLimitMax: 2 });
   assert.equal((await request(baseUrl, '/api/health')).status, 200);

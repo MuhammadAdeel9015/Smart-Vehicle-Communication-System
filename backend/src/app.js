@@ -56,6 +56,9 @@ function createApp(options = {}) {
     windowMs: config.rateLimitWindowMs,
     max: config.rateLimitMax,
   }));
+  app.get('/', (req, res) => {
+    res.json({ data: { status: 'ok' } });
+  });
   app.use((req, res, next) => {
     Promise.resolve(app.locals.ready).then(() => next(), next);
   });
